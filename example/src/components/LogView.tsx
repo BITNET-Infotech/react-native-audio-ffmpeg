@@ -8,7 +8,7 @@ interface Props {
 }
 
 export function LogView({ lines, onClear }: Props) {
-  const ref = useRef<ScrollView>(null);
+  const ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
     ref.current?.scrollToEnd({ animated: true });

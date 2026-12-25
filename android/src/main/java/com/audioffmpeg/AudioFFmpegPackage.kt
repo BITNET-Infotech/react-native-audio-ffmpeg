@@ -1,6 +1,6 @@
 package com.audioffmpeg
 
-import com.facebook.react.TurboReactPackage
+import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.module.model.ReactModuleInfo
@@ -13,9 +13,9 @@ import com.facebook.react.module.model.ReactModuleInfoProvider
  * the library's build.gradle (via the `com.facebook.react` plugin).
  * You DO NOT need to add anything to MainApplication.kt/java in the host app.
  *
- * Uses TurboReactPackage (not ReactPackage) to enable the JSI/New Architecture path.
+ * Uses BaseReactPackage (not ReactPackage) to enable the JSI/New Architecture path.
  */
-class AudioFFmpegPackage : TurboReactPackage() {
+class AudioFFmpegPackage : BaseReactPackage() {
 
     override fun getModule(name: String, ctx: ReactApplicationContext): NativeModule? =
         if (name == AudioFFmpegModule.NAME) AudioFFmpegModule(ctx) else null

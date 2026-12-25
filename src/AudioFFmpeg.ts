@@ -3,7 +3,7 @@
  *
  * Universal audio processing. No format or codec restrictions —
  * any format FFmpegKit's audio build supports works here:
- * MP3, AAC, FLAC, OGG, OPUS, WAV, AIFF, ALAC, M4A, AC3, DTS,
+ * MP3, AAC, FLAC, WAV, AIFF, ALAC, M4A, AC3, DTS,
  * WMA, APE, AMR-NB, AMR-WB, and more.
  *
  * Core: AudioFFmpeg.run(command) — pass any FFmpeg argument string.
@@ -110,14 +110,10 @@ export interface AudioConvertOptions {
 //
 //   MP3  → libmp3lame (Intercepted and handled by native LAME libraries)
 //   AAC  → aac       (FFmpeg native AAC encoder, LGPL)
-//   OGG  → libvorbis (LGPL)
-//   OPUS → libopus   (BSD)
 //   FLAC → flac      (LGPL)
 //   WAV  → pcm_s16le (uncompressed, no encoder license needed)
 const CODEC_FLAGS: Record<string, string> = {
   mp3:  '-c:a libmp3lame',
-  ogg:  '-c:a libvorbis',
-  opus: '-c:a libopus',
   m4a:  '-c:a aac',
   aac:  '-c:a aac',
   flac: '-c:a flac',
@@ -170,7 +166,7 @@ export class AudioFFmpeg {
    * @example
    * // Any valid FFmpeg audio command:
    * await AudioFFmpeg.run('-i /in.flac -ab 320k /out.mp3');
-   * await AudioFFmpeg.run('-i /in.m4a -c:a libopus -b:a 128k /out.opus');
+   * await AudioFFmpeg.run('-i /in.m4a -c:a flac /out.flac');
    * await AudioFFmpeg.run('-i /in.wav -af "volume=2.0" /out.wav');
    */
   static async run(command: string): Promise<AudioSession> {
@@ -239,7 +235,7 @@ export class AudioFFmpeg {
    *
    * @example
    * await AudioFFmpeg.merge(['/a.mp3', '/b.mp3'], '/out.mp3');
-   * await AudioFFmpeg.merge(['/a.flac', '/b.ogg', '/c.aac'], '/out.flac');
+   * await AudioFFmpeg.merge(['/a.flac', '/b.wav', '/c.aac'], '/out.flac');
    * await AudioFFmpeg.merge(['/part1.wav', '/part2.wav'], '/full.m4a');
    */
   static merge(inputs: string[], output: string): Promise<AudioSession> {
@@ -265,11 +261,11 @@ export class AudioFFmpeg {
    * // Simple format conversion:
    * await AudioFFmpeg.convert('/in.wav',  '/out.mp3');
    * await AudioFFmpeg.convert('/in.flac', '/out.aac');
-   * await AudioFFmpeg.convert('/in.m4a',  '/out.opus');
+   * await AudioFFmpeg.convert('/in.m4a',  '/out.aac');
    *
    * // With custom flags:
    * await AudioFFmpeg.convert('/in.wav', '/out.mp3',  '-q:a 0');          // VBR best quality
-   * await AudioFFmpeg.convert('/in.wav', '/out.opus', '-b:a 128k -vbr on');
+   * await AudioFFmpeg.convert('/in.wav', '/out.m4a', '-c:a aac -b:a 128k');
    * await AudioFFmpeg.convert('/in.mp3', '/out.flac', '-c:a flac -compression_level 8');
    *
    * // Typed options:

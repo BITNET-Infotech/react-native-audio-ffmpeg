@@ -16,8 +16,6 @@ import { C }            from '../components/theme';
 const FORMATS = [
   { label: 'MP3',  ext: 'mp3',  opts: '-c:a libmp3lame -q:a 2' },
   { label: 'AAC',  ext: 'm4a',  opts: '-c:a aac -b:a 192k' },
-  { label: 'OGG',  ext: 'ogg',  opts: '-c:a libvorbis -q:a 5' },
-  { label: 'OPUS', ext: 'opus', opts: '-c:a libopus -b:a 128k -vbr on' },
   { label: 'FLAC', ext: 'flac', opts: '-c:a flac -compression_level 8' },
   { label: 'WAV',  ext: 'wav',  opts: '-c:a pcm_s16le' },
 ];

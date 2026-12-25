@@ -10,6 +10,7 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.naman14.androidlame.AndroidLame
 import com.naman14.androidlame.LameBuilder
+import java.io.DataInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -41,24 +42,25 @@ class AudioFFmpegModule(reactContext: ReactApplicationContext) :
     // ─── execute() ─────────────────────────────────────────────────────────────
 
     override fun execute(command: String, promise: Promise) {
-        try {
-            // Detect MP3 output path in command and reroute through LAME
-            val mp3Out = extractMp3OutputPath(command)
-            if (mp3Out != null) {
-                val result = executeWithMp3Encoding(command, mp3Out)
-                promise.resolve(result)
-                return
+        // Off the shared native modules thread, so other modules are not blocked
+        Thread {
+            try {
+                // Detect MP3 output path in command and reroute through LAME
+                val mp3Out = extractMp3OutputPath(command)
+                if (mp3Out != null) {
+                    promise.resolve(executeWithMp3Encoding(command, mp3Out))
+                } else {
+                    val session = FFmpegKit.execute(command)
+                    promise.resolve(buildResult(
+                        returnCode = session.returnCode?.value ?: -1,
+                        output     = session.allLogsAsString ?: "",
+                        duration   = session.duration
+                    ))
+                }
+            } catch (e: Exception) {
+                promise.reject("AUDIO_FFMPEG_EXCEPTION", e.message ?: "Unknown error")
             }
-
-            val session = FFmpegKit.execute(command)
-            promise.resolve(buildResult(
-                returnCode = session.returnCode?.value ?: -1,
-                output     = session.allLogsAsString ?: "",
-                duration   = session.duration
-            ))
-        } catch (e: Exception) {
-            promise.reject("AUDIO_FFMPEG_EXCEPTION", e.message ?: "Unknown error")
-        }
+        }.start()
     }
 
     // ─── executeAsync() ────────────────────────────────────────────────────────
@@ -155,15 +157,14 @@ class AudioFFmpegModule(reactContext: ReactApplicationContext) :
     // ─── MP3 two-step encoding ─────────────────────────────────────────────────
 
     /**
-     * If the FFmpeg command targets an .mp3 output file, extract that path.
-     * Matches the last -y "...path.mp3" or -y /path.mp3 in the command.
+     * The .mp3 output of a command: the path after -y, or the last argument.
      */
-    private fun extractMp3OutputPath(command: String): String? {
-        // Match: -y "path.mp3"  or  -y path.mp3
-        val quoted   = Regex("""-y\s+"([^"]+\.mp3)"""").find(command)
-        val unquoted = Regex("""-y\s+(\S+\.mp3)""").find(command)
-        return (quoted?.groupValues?.get(1) ?: unquoted?.groupValues?.get(1))
-    }
+    private val mp3Output = Regex(
+        """(?i)(?<=-y\s{1,3})("[^"]+\.mp3"|[^\s"]+\.mp3)(?=\s|$)|(?<!-i\s)(?<!\S)("[^"]+\.mp3"|[^\s"]+\.mp3)(?=(?:\s+-y)?\s*$)"""
+    )
+
+    private fun extractMp3OutputPath(command: String): String? =
+        mp3Output.find(command)?.value?.removeSurrounding("\"")
 
     /**
      * Two-step MP3 pipeline:
@@ -177,20 +178,18 @@ class AudioFFmpegModule(reactContext: ReactApplicationContext) :
         val mp3Bitrate = extractAudioBitrateKbps(command) ?: 128
         val mp3Quality = (extractAudioQuality(command) ?: 3).coerceIn(0, 9)
 
+        // Like FFmpeg, never overwrite an existing file without -y
+        if (!Regex("""(?<!\S)-y(?!\S)""").containsMatchIn(command) && File(mp3Out).exists()) {
+            return buildResult(returnCode = 1, output = "$mp3Out already exists (pass -y to overwrite)", duration = 0)
+        }
+
         try {
             // Step 1 — FFmpeg decode → PCM WAV (s16le, keep original sample rate & channels)
-            val wavCommand = command
-                .replace(Regex("""(-y\s+)"([^"]+\.mp3)""""))  { m ->
-                    "${m.groupValues[1]}\"$wavTemp\""
-                }
-                .replace(Regex("""(-y\s+)(\S+\.mp3)""")) { m ->
-                    "${m.groupValues[1]}$wavTemp"
-                }
-                // Force PCM s16le output regardless of source codec flags
-                .let { cmd ->
-                    // Remove any -c:a flags the caller set, then add PCM
-                    cmd.replace(Regex("""-c:a\s+\S+"""), "").trim() + " -c:a pcm_s16le"
-                }
+            // Drop the caller's -c:a, then swap the .mp3 output for a PCM WAV one
+            val wavCommand = mp3Output.replaceFirst(
+                command.replace(Regex("""-c:a\s+\S+"""), ""),
+                Regex.escapeReplacement("-c:a pcm_s16le \"$wavTemp\"")
+            )
 
             val startTime = System.currentTimeMillis()
             val ffmpegSession = FFmpegKit.execute(wavCommand)
@@ -202,6 +201,18 @@ class AudioFFmpegModule(reactContext: ReactApplicationContext) :
                     output     = ffmpegSession.allLogsAsString ?: "",
                     duration   = ffmpegDuration
                 )
+            }
+
+            // LAME takes mono or stereo only: downmix anything wider (channel count is at byte 22)
+            val header = ByteArray(24)
+            FileInputStream(wavTemp).use { DataInputStream(it).readFully(header) }
+            if (ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getShort(22) > 2) {
+                val stereo = File("$wavTemp.stereo.wav")
+                val downmix = FFmpegKit.execute("-i \"$wavTemp\" -ac 2 -c:a pcm_s16le \"${stereo.path}\"")
+                if (downmix.returnCode?.value != 0 || !stereo.renameTo(File(wavTemp))) {
+                    stereo.delete()
+                    return buildResult(returnCode = -1, output = "Stereo downmix failed", duration = ffmpegDuration)
+                }
             }
 
             // Step 2 — Read WAV header, encode PCM → MP3 with LAME
@@ -228,15 +239,27 @@ class AudioFFmpegModule(reactContext: ReactApplicationContext) :
         FileInputStream(wavPath).use { fis ->
             FileOutputStream(mp3Path).use { fos ->
 
-                // Parse WAV header (44 bytes standard RIFF/WAVE/fmt /data)
-                val header = ByteArray(44)
-                fis.read(header)
-
-                val buf = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
-                // Offset 22: numChannels, 24: sampleRate, 34: bitsPerSample
-                val numChannels  = buf.getShort(22).toInt()
-                val sampleRate   = buf.getInt(24)
-                val bitsPerSample = buf.getShort(34).toInt()
+                // Walk the RIFF chunks: FFmpeg puts a LIST chunk before "data", so the header is not 44 bytes
+                val input = DataInputStream(fis)
+                var numChannels = 0
+                var sampleRate = 0
+                var bitsPerSample = 0
+                val chunk = ByteArray(8)
+                input.readFully(ByteArray(12))
+                while (true) {
+                    input.readFully(chunk) // throws EOFException if there is no "data" chunk
+                    val id = String(chunk, 0, 4, Charsets.US_ASCII)
+                    if (id == "data") break
+                    val size = ByteBuffer.wrap(chunk, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                    val body = ByteArray(size + (size and 1))
+                    input.readFully(body)
+                    if (id == "fmt ") {
+                        val fmt = ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN)
+                        numChannels = fmt.getShort(2).toInt()
+                        sampleRate = fmt.getInt(4)
+                        bitsPerSample = fmt.getShort(14).toInt()
+                    }
+                }
 
                 if (bitsPerSample != 16) {
                     throw IllegalStateException("Expected 16-bit PCM WAV, got ${bitsPerSample}-bit")

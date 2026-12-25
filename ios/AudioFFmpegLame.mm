@@ -14,18 +14,30 @@
         return NO;
     }
 
-    // Read 44 bytes of standard WAV header
-    unsigned char header[44];
-    if (fread(header, 1, 44, wavFile) != 44) {
+    // Walk the RIFF chunks: FFmpeg puts a LIST chunk before "data", so the header is not 44 bytes
+    int numChannels = 0, sampleRate = 0, bitsPerSample = 0;
+    BOOL foundData = NO;
+    unsigned char riff[12], chunk[8], fmt[16];
+    if (fread(riff, 1, 12, wavFile) == 12) {
+        while (fread(chunk, 1, 8, wavFile) == 8) {
+            if (memcmp(chunk, "data", 4) == 0) { foundData = YES; break; }
+            long size = chunk[4] | (chunk[5] << 8) | (chunk[6] << 16) | ((long)chunk[7] << 24);
+            long skip = size + (size & 1);
+            if (memcmp(chunk, "fmt ", 4) == 0 && size >= 16) {
+                if (fread(fmt, 1, 16, wavFile) != 16) break;
+                numChannels = fmt[2] | (fmt[3] << 8);
+                sampleRate = fmt[4] | (fmt[5] << 8) | (fmt[6] << 16) | (fmt[7] << 24);
+                bitsPerSample = fmt[14] | (fmt[15] << 8);
+                skip -= 16;
+            }
+            if (fseek(wavFile, skip, SEEK_CUR) != 0) break;
+        }
+    }
+    if (!foundData || numChannels < 1) {
         fclose(wavFile);
-        if (error) *error = [NSError errorWithDomain:@"AudioFFmpegLame" code:-2 userInfo:@{NSLocalizedDescriptionKey: @"Invalid WAV header size"}];
+        if (error) *error = [NSError errorWithDomain:@"AudioFFmpegLame" code:-2 userInfo:@{NSLocalizedDescriptionKey: @"Invalid WAV header"}];
         return NO;
     }
-
-    // Extract properties (little-endian)
-    int numChannels = header[22] | (header[23] << 8);
-    int sampleRate = header[24] | (header[25] << 8) | (header[26] << 16) | (header[27] << 24);
-    int bitsPerSample = header[34] | (header[35] << 8);
 
     if (bitsPerSample != 16) {
         fclose(wavFile);

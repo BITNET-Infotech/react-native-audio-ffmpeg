@@ -42,6 +42,17 @@ import ffmpegkit
         resolve: @escaping ([String: Any]) -> Void,
         reject:  @escaping (_ code: String, _ message: String) -> Void
     ) {
+        // Off the shared native modules queue, so other modules are not blocked
+        DispatchQueue.global(qos: .userInitiated).async {
+            self.executeBlocking(command, resolve: resolve, reject: reject)
+        }
+    }
+
+    private func executeBlocking(
+        _ command: String,
+        resolve: @escaping ([String: Any]) -> Void,
+        reject:  @escaping (_ code: String, _ message: String) -> Void
+    ) {
         if let mp3Out = extractMp3OutputPath(command) {
             let result = executeWithMp3Encoding(command, mp3Out: mp3Out)
             if let rc = result["returnCode"] as? Int, rc == 0 {
@@ -166,43 +177,30 @@ import ffmpegkit
 
     // ─── MP3 two-step encoding ─────────────────────────────────────────────────
 
+    /// The .mp3 output of a command: the path after -y, or the last argument.
+    private let mp3Output = #"(?i)(?<=-y\s{1,3})("[^"]+\.mp3"|[^\s"]+\.mp3)(?=\s|$)|(?<!-i\s)(?<!\S)("[^"]+\.mp3"|[^\s"]+\.mp3)(?=(?:\s+-y)?\s*$)"#
+
     private func extractMp3OutputPath(_ command: String) -> String? {
-        let pattern = "-y\\s+(?:\"([^\"]+\\.mp3)\"|(\\S+\\.mp3))"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let nsString = command as NSString
-        let results = regex.matches(in: command, range: NSRange(location: 0, length: nsString.length))
-        
-        for match in results {
-            if match.range(at: 1).location != NSNotFound {
-                return nsString.substring(with: match.range(at: 1))
-            } else if match.range(at: 2).location != NSNotFound {
-                return nsString.substring(with: match.range(at: 2))
-            }
-        }
-        return nil
+        guard let range = command.range(of: mp3Output, options: .regularExpression) else { return nil }
+        return command[range].trimmingCharacters(in: CharacterSet(charactersIn: "\""))
     }
 
     private func executeWithMp3Encoding(_ command: String, mp3Out: String) -> [String: Any] {
+        // Like FFmpeg, never overwrite an existing file without -y
+        if command.range(of: #"(?<!\S)-y(?!\S)"#, options: .regularExpression) == nil,
+           FileManager.default.fileExists(atPath: mp3Out) {
+            return ["returnCode": 1, "output": "\(mp3Out) already exists (pass -y to overwrite)", "duration": 0]
+        }
+
         let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!.path
         let wavTemp = "\(cacheDir)/tmp_mp3_\(Date().timeIntervalSince1970).wav"
         let mp3BitrateKbps = extractAudioBitrateKbps(command) ?? 128
         let mp3Quality = min(max(extractAudioQuality(command) ?? 3, 0), 9)
 
-        // Replace mp3 output with wav output
-        var wavCommand = command
-        do {
-            let regex1 = try NSRegularExpression(pattern: "(-y\\s+)\"([^\"]+\\.mp3)\"")
-            wavCommand = regex1.stringByReplacingMatches(in: wavCommand, range: NSRange(wavCommand.startIndex..., in: wavCommand), withTemplate: "$1\"\(wavTemp)\"")
-            
-            let regex2 = try NSRegularExpression(pattern: "(-y\\s+)(\\S+\\.mp3)")
-            wavCommand = regex2.stringByReplacingMatches(in: wavCommand, range: NSRange(wavCommand.startIndex..., in: wavCommand), withTemplate: "$1\(wavTemp)")
-            
-            let regexCodec = try NSRegularExpression(pattern: "-c:a\\s+\\S+")
-            wavCommand = regexCodec.stringByReplacingMatches(in: wavCommand, range: NSRange(wavCommand.startIndex..., in: wavCommand), withTemplate: "")
-            
-            wavCommand = wavCommand.trimmingCharacters(in: .whitespaces) + " -c:a pcm_s16le"
-        } catch {
-            return ["returnCode": -1, "output": "Regex error", "duration": 0]
+        // Drop the caller's -c:a, then swap the .mp3 output for a PCM WAV one
+        var wavCommand = command.replacingOccurrences(of: #"-c:a\s+\S+"#, with: "", options: .regularExpression)
+        if let range = wavCommand.range(of: mp3Output, options: .regularExpression) {
+            wavCommand.replaceSubrange(range, with: "-c:a pcm_s16le \"\(wavTemp)\"")
         }
 
         let startTime = Date().timeIntervalSince1970
@@ -218,6 +216,19 @@ import ffmpegkit
                 "output": ffmpegSession.getAllLogsAsString() ?? "",
                 "duration": ffmpegDuration
             ]
+        }
+
+        // LAME takes mono or stereo only: downmix anything wider (channel count is at byte 22)
+        let header = [UInt8](FileHandle(forReadingAtPath: wavTemp)?.readData(ofLength: 24) ?? Data())
+        if header.count == 24, Int(header[22]) | Int(header[23]) << 8 > 2 {
+            let stereo = wavTemp + ".stereo.wav"
+            let downmix = FFmpegKit.execute("-i \"\(wavTemp)\" -ac 2 -c:a pcm_s16le \"\(stereo)\"")
+            try? FileManager.default.removeItem(atPath: wavTemp)
+            guard ReturnCode.isSuccess(downmix?.getReturnCode()),
+                  (try? FileManager.default.moveItem(atPath: stereo, toPath: wavTemp)) != nil else {
+                try? FileManager.default.removeItem(atPath: stereo)
+                return ["returnCode": -1, "output": "Stereo downmix failed", "duration": ffmpegDuration]
+            }
         }
 
         // Encode WAV to MP3 using LAME block injected from ObjC++

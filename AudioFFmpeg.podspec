@@ -35,7 +35,7 @@ Pod::Spec.new do |s|
   # (FFmpegKit, FFmpegKitConfig, ReturnCode, etc.) is 100% identical —
   # no Swift/ObjC++ code changes are needed.
   #
-  # Includes audio codecs: MP3, AAC, FLAC, OPUS, WAV, ALAC, OGG/Vorbis,
+  # Includes audio codecs: MP3, AAC, FLAC, WAV, ALAC,
   # AMR-NB, AMR-WB, AC3, DTS, SPEEX, and more. No video codecs.
   #
   # Latest: 6.0.2 (June 15, 2025)
@@ -44,6 +44,10 @@ Pod::Spec.new do |s|
   
   # MP3 Encoding Support (LAME 3.100 C Library)
   s.dependency "lame", "~> 1.2.2"
+
+  # lame is a static binary: without this, `use_frameworks! :linkage => :dynamic`
+  # (needed e.g. by Firebase via SPM) fails at `pod install`.
+  s.static_framework = true
 
   s.pod_target_xcconfig = {
     # Required for Swift to be callable from ObjC++ (generates the -Swift.h header)

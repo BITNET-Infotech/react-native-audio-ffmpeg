@@ -1,9 +1,8 @@
 {
-  "extends": "@react-native/typescript-config/tsconfig.json",
+  "extends": "@react-native/typescript-config",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
-      "@bitnet-infotech/react-native-audio-ffmpeg": ["../src/index"]
+      "@bitnet-infotech/react-native-audio-ffmpeg": ["../src/index.ts"]
     }
   },
   "include": ["src", "index.js"]

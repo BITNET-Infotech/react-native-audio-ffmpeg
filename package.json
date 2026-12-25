@@ -1,6 +1,6 @@
 {
   "name": "@bitnet-infotech/react-native-audio-ffmpeg",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Universal audio processing for React Native — merge, convert, trim any audio format. New Architecture Turbo Module.",
   "main": "lib/commonjs/index",
   "module": "lib/module/index",
@@ -17,6 +17,7 @@
     "USAGE.md",
     "README.md",
     "LICENSE",
+    "!android/build",
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",
@@ -39,7 +40,6 @@
     "mp3",
     "aac",
     "flac",
-    "opus",
     "wav",
     "merge",
     "convert",

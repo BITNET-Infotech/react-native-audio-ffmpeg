@@ -1,56 +1,28 @@
-# react-native-audio-ffmpeg — Example App
+# Example app
 
-A full, runnable React Native demo covering every API method.
+Demonstrates the library on React Native 0.89.1.
 
-## Screens
-
-| Tab | What it demos |
-|-----|---------------|
-| 🔄 Convert | `AudioFFmpeg.convert()` — pick any audio file, choose output format (MP3/AAC/OGG/OPUS/FLAC/WAV) |
-| 🔗 Merge | `AudioFFmpeg.merge()` — pick 2+ files, reorder them, pick output format |
-| ✂️ Trim | `AudioFFmpeg.trim()` — enter start/end time, stream copy or re-encode |
-| 🛠 Tools | `changeBitrate`, `changeSpeed`, `changeVolume`, `mix`, `normalize`, raw FFmpeg command |
-| ℹ️ Info | Library version, supported formats, full API reference |
-
-## Setup (first time)
-
-```bash
-cd example
-bash setup.sh
-```
-
-This scaffolds the Android/iOS native folders, installs all JS deps, and runs `pod install`.
+| Tab | What it shows |
+|---|---|
+| Convert | Pick a file and convert it to MP3, AAC, FLAC or WAV with progress and cancel (not for MP3) |
+| Merge | Pick two or more files and join them |
 
 ## Run
 
+Requires Node 22.11 or later, Xcode for iOS and the Android SDK for Android.
+
 ```bash
-# Android
-yarn android
+cd example
+yarn install
+cd ios && pod install && cd ..
 
-# iOS
+yarn start      # Metro
+yarn android    # in a second terminal
 yarn ios
-
-# Metro (in a separate terminal)
-yarn start
 ```
 
-## Requirements
+To test iOS with dynamic frameworks: `USE_FRAMEWORKS=dynamic pod install`.
 
-- React Native 0.85+ (New Architecture / Turbo Modules)
-- Android: `newArchEnabled=true` in `android/gradle.properties`
-- iOS: `pod install` after setup
+## Local library
 
-## How it resolves the local library
-
-`metro.config.js` adds `../` (the library root) to `watchFolders`. Any edit you make in `../src/` is picked up by Metro and hot-reloaded — no reinstall needed.
-
-The `package.json` dependency is:
-```json
-"@bitnet-infotech/react-native-audio-ffmpeg": "file:../"
-```
-
-## Permissions
-
-**Android** — The app uses `react-native-document-picker` which handles storage permissions automatically on Android 13+.
-
-**iOS** — No special permissions needed; the document picker presents the system file browser.
+The library is linked with `link:../`, so changes in `../src` reload through Metro. Native changes need a rebuild. `metro.config.js` blocks the library's own `node_modules`, so that only one copy of React Native is bundled.

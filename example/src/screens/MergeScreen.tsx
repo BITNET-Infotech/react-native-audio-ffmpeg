@@ -13,7 +13,7 @@ import { LogView }      from '../components/LogView';
 import { ProgressBar }  from '../components/ProgressBar';
 import { C, S }         from '../components/theme';
 
-const OUT_FORMATS = ['m4a', 'flac', 'wav', 'ogg', 'opus'];
+const OUT_FORMATS = ['m4a', 'flac', 'wav'];
 
 export function MergeScreen() {
   const [files,     setFiles]     = useState<{ path: string; name: string }[]>([]);

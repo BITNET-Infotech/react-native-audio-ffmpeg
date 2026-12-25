@@ -21,7 +21,7 @@ const Tab = createBottomTabNavigator();
 export default function App() {
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+      <StatusBar barStyle="light-content" />
       <NavigationContainer>
         <Tab.Navigator
           screenOptions={{
@@ -31,7 +31,6 @@ export default function App() {
             tabBarActiveTintColor:   C.accent,
             tabBarInactiveTintColor: C.muted,
             tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
-            tabBarShowIcon: false,
           }}
         >
           <Tab.Screen
